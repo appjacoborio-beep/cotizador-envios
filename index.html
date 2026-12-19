@@ -127,6 +127,20 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .u-n{font-size:.82rem;font-weight:700;}
 .u-m{font-size:.68rem;color:var(--text2);}
 .u-btn{background:none;border:1px solid var(--border);border-radius:6px;padding:.2rem .45rem;font-size:.67rem;cursor:pointer;color:var(--text2);background:var(--card);}
+.vtabs{display:flex;gap:.3rem;margin-bottom:.7rem;}
+.d-sum{font-size:.72rem;color:var(--text2);margin-bottom:.5rem;}
+.chips{display:flex;gap:.3rem;flex-wrap:wrap;margin-bottom:.6rem;}
+.chip{border:1px solid var(--border);background:var(--card);color:var(--text2);border-radius:20px;padding:.22rem .6rem;font-size:.68rem;font-weight:600;cursor:pointer;}
+.chip.on{background:var(--brand);border-color:var(--brand);color:#fff;}
+.drow{border-bottom:1px solid var(--border);padding:.55rem 0;}
+.drow:last-child{border-bottom:none;}
+.drow-h{display:flex;align-items:center;gap:.5rem;cursor:pointer;}
+.dp{display:grid;grid-template-columns:repeat(3,1fr);gap:.3rem;margin-top:.3rem;}
+.dp div{background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:.25rem .3rem;text-align:center;font-size:.66rem;color:var(--text2);}
+.dp b{display:block;font-size:.8rem;color:var(--brand);}
+.dp b.falta{color:var(--orange);}
+.dedit{margin-top:.5rem;}
+.dedit .sinp{padding-left:.55rem;margin-bottom:.4rem;font-size:.8rem;}
 .bsec{width:100%;padding:.55rem;background:none;border:1.5px dashed var(--brand);border-radius:10px;font-size:.8rem;font-weight:600;color:var(--brand);cursor:pointer;margin:.6rem 0 .4rem;}
 </style>
 </head>
@@ -141,7 +155,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 <div class="wrap">
   <div class="card adm" id="adm">
     <div class="adm-hdr">
-      <div class="adm-tit">Administrar</div>
+      <div class="adm-tit">Administrar usuarios</div>
       <button class="u-btn" style="margin-left:auto" onclick="cerrarAdm()">Cerrar</button>
     </div>
     <div id="adm-login">
@@ -150,16 +164,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
       <button class="bcalc" onclick="entrarAdm()">Entrar</button>
     </div>
     <div id="adm-panel" style="display:none">
-      <div class="tabs">
-        <button class="tab on" id="at-u" onclick="tabAdm('u')">Usuarios</button>
-        <button class="tab" id="at-d" onclick="tabAdm('d')">Direcciones</button>
-      </div>
-      <div id="adm-dir" style="display:none">
-        <input class="sinp" id="d-q" type="text" placeholder="Buscar dirección..." oninput="renderDir()" autocomplete="off">
-        <div class="frm-info" id="d-aviso" style="display:none"></div>
-        <div id="d-lista"></div>
-      </div>
-      <div id="adm-usr">
       <div id="u-lista"></div>
       <button class="bsec" onclick="formUsr(-1)">+ Agregar usuario</button>
       <div id="u-form" style="display:none">
@@ -174,10 +178,32 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
           <button class="bcancel" onclick="$('u-form').style.display='none'">Cancelar</button>
         </div>
       </div>
-      </div>
     </div>
   </div>
 
+  <div class="vtabs">
+    <button class="tab on" id="vt-cot" onclick="vista('cot')">Cotizar</button>
+    <button class="tab" id="vt-dir" onclick="vista('dir')">Direcciones registradas</button>
+  </div>
+
+  <div class="card" id="v-dir" style="display:none">
+    <div id="ses-login">
+      <div class="frm-info">Para editar costos se inicia sesión con usuario y contraseña. Para solo consultar no es necesario.</div>
+      <div class="frm-row">
+        <input class="sinp" id="s-usr" type="text" placeholder="Usuario" autocomplete="username" style="padding-left:.65rem">
+        <input class="sinp" id="s-cla" type="password" placeholder="Contraseña" autocomplete="current-password" style="padding-left:.65rem">
+      </div>
+      <button class="bsec" style="margin-top:0" onclick="entrarSes()">Iniciar sesión</button>
+    </div>
+    <div id="ses-on" class="d-sum" style="display:none"></div>
+    <input class="sinp" id="d-q" type="text" placeholder="Buscar en las direcciones registradas..." oninput="renderDir()" autocomplete="off" style="padding-left:.65rem;margin-bottom:.5rem">
+    <div class="chips" id="d-chips"></div>
+    <div class="d-sum" id="d-sum"></div>
+    <div class="frm-info" id="d-aviso" style="display:none"></div>
+    <div id="d-lista"></div>
+  </div>
+
+  <div id="v-cot">
   <div class="card">
     <div id="tbadge" class="traf t-l"><div class="tpunto"></div><span id="ttxt">Entrega sin recargo</span></div>
 
@@ -260,6 +286,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
   <div id="hist-wrap" class="card">
     <div style="font-size:.82rem;font-weight:700;color:var(--brand);margin-bottom:.6rem;">Recientes</div>
     <div id="hist-lista"></div>
+  </div>
   </div>
 </div>
 
@@ -540,47 +567,87 @@ async function guardar(){
   finally{b.disabled=false;b.textContent='Guardar';}
 }
 
-// ── Administración de usuarios (solo Admin) ──
-let adm=null,usuarios=[],uEdit=-1;
-async function api(body){const r=await fetch(API,{method:'POST',body:JSON.stringify(body)});return r.json();}
-function abrirAdm(){$('adm').style.display='block';window.scrollTo({top:0,behavior:'smooth'});}
-function cerrarAdm(){adm=null;usuarios=[];juntarDe=null;tabAdm('u');$('adm').style.display='none';$('adm-panel').style.display='none';$('adm-login').style.display='block';$('a-cla').value='';$('u-form').style.display='none';}
-async function admAccion(body){
+// ── Direcciones registradas: consulta para todos; editar costos con sesión; renombrar, juntar y borrar solo Admin ──
+let ses=null,juntarDe=null,abierta=null,filtro='todas';
+function vista(v){
+  $('v-cot').style.display=v==='cot'?'block':'none';$('v-dir').style.display=v==='dir'?'block':'none';
+  $('vt-cot').className='tab'+(v==='cot'?' on':'');$('vt-dir').className='tab'+(v==='dir'?' on':'');
+  if(v==='dir'){cargar().then(renderDir);renderDir();}
+}
+async function entrarSes(){
+  const usuario=$('s-usr').value.trim(),clave=$('s-cla').value;
+  if(!usuario||!clave){toast('Escribe usuario y contraseña');return;}
   try{
-    const d=await api({...adm,...body});
-    if(!d.ok){toast(d.error||'No se pudo completar');return false;}
-    usuarios=d.usuarios;renderUsr();return true;
-  }catch(e){toast('Sin conexión');return false;}
+    const d=await api({accion:'login',usuario,clave});
+    if(!d.ok){toast(d.error||'No se pudo iniciar sesión');return;}
+    ses={usuario:d.usuario,clave,rol:d.rol};
+    $('f-usr').value=d.usuario;$('f-cla').value=clave;
+    try{localStorage.setItem('jacobo_usr',d.usuario);}catch(e){}
+    renderSes();renderDir();
+  }catch(e){toast('Sin conexión');}
 }
-async function entrarAdm(){
-  adm={usuario:$('a-usr').value.trim(),clave:$('a-cla').value};
-  if(!adm.usuario||!adm.clave){toast('Escribe usuario y contraseña');adm=null;return;}
-  if(await admAccion({accion:'usuarios'})){$('adm-login').style.display='none';$('adm-panel').style.display='block';}
-  else adm=null;
-}
-let juntarDe=null;
-function tabAdm(t){
-  $('adm-usr').style.display=t==='u'?'block':'none';$('adm-dir').style.display=t==='d'?'block':'none';
-  $('at-u').className='tab'+(t==='u'?' on':'');$('at-d').className='tab'+(t==='d'?' on':'');
-  if(t==='d')renderDir();
+function salirSes(){ses=null;juntarDe=null;$('s-cla').value='';$('f-cla').value='';renderSes();renderDir();}
+function renderSes(){
+  $('ses-login').style.display=ses?'none':'block';$('ses-on').style.display=ses?'block':'none';
+  if(ses)$('ses-on').innerHTML=`Sesión: <b>${esc(ses.usuario)}</b>${ses.rol==='Admin'?' (Admin)':''} · <button class="u-btn" onclick="salirSes()">Cerrar sesión</button>`;
 }
 function renderDir(){
   const q=palabras($('d-q').value);
-  const lista=(q.length?DB.filter(c=>coincide(c,q)):DB).slice(0,30);
-  const pp=(c,k)=>P(c,k)===null?'—':dinero(P(c,k));
+  const falta={todas:null,rio:'rio',otay:'otay',monarca:'monarca'}[filtro];
+  let lista=q.length?DB.filter(c=>coincide(c,q)):DB.slice();
+  if(falta)lista=lista.filter(c=>P(c,falta)===null);
+  lista.sort((a,b)=>a.n.localeCompare(b.n,'es'));
+  const nf=k=>DB.filter(c=>P(c,k)===null).length;
+  $('d-chips').innerHTML=[['todas','Todas ('+DB.length+')'],['rio','Sin precio Río ('+nf('rio')+')'],['otay','Sin precio Otay ('+nf('otay')+')'],['monarca','Sin precio Monarca ('+nf('monarca')+')']]
+    .map(([k,t])=>`<button class="chip${filtro===k?' on':''}" onclick="filtro='${k}';renderDir()">${t}</button>`).join('');
+  $('d-sum').textContent=lista.length+(lista.length===1?' dirección':' direcciones')+(lista.length>100?' (se muestran las primeras 100, usar el buscador)':'');
   $('d-aviso').style.display=juntarDe?'block':'none';
   $('d-aviso').innerHTML=juntarDe?`Elegir la dirección que se queda. <b>${esc(juntarDe.n)}</b> se borrará y sus palabras clave y costos faltantes pasarán a la elegida. <button class="u-btn" onclick="juntarDe=null;renderDir()">Cancelar</button>`:'';
-  $('d-lista').innerHTML=lista.map(c=>`<div class="urow">
-    <div style="flex:1;min-width:0"><div class="u-n">${esc(c.n)}</div><div class="u-m">Río ${pp(c,'rio')} · Otay ${pp(c,'otay')} · Monarca ${pp(c,'monarca')}</div></div>
-    ${juntarDe?(c.id===juntarDe.id?'<span class="u-m">Se borrará</span>':`<button class="u-btn" onclick="juntar('${esc(c.id)}')">Juntar aquí</button>`)
-      :`<button class="u-btn" onclick="renombrarDir('${esc(c.id)}')">Renombrar</button><button class="u-btn" onclick="juntarDe=DB.find(x=>x.id==='${esc(c.id)}');renderDir()">Juntar</button><button class="u-btn" onclick="borrarDir('${esc(c.id)}')">Borrar</button>`}
-  </div>`).join('')||'<div class="u-m">Sin direcciones</div>';
+  const adm_=ses&&ses.rol==='Admin';
+  $('d-lista').innerHTML=lista.slice(0,100).map(c=>{
+    const id=esc(c.id),ab=abierta===c.id&&!juntarDe;
+    const precios=Object.keys(SECS).map(k=>`<div>${SECS[k].nombre.replace('Sucursal ','')}<b class="${P(c,k)===null?'falta':''}">${P(c,k)===null?'Sin precio':dinero(P(c,k))}</b></div>`).join('');
+    let acciones='';
+    if(juntarDe)acciones=c.id===juntarDe.id?'<span class="u-m">Se borrará</span>':`<button class="u-btn" onclick="juntar('${id}')">Juntar aquí</button>`;
+    let edit='';
+    if(ab){
+      edit=`<div class="dedit">${c.t.length>1?`<div class="u-m" style="margin-bottom:.4rem">También se encuentra como: ${esc(c.t.filter(x=>x!==c.n).join(', '))}</div>`:''}
+        ${c.por?`<div class="u-m" style="margin-bottom:.4rem">Último cambio: ${esc(c.por)}${c.fecha?' · '+esc(c.fecha):''}</div>`:''}`;
+      if(ses){
+        edit+=`<div class="frm-row">${Object.keys(SECS).map(k=>`<input class="sinp" id="e-${k}" type="number" min="0" step="10" inputmode="numeric" placeholder="${SECS[k].nombre.replace('Sucursal ','')}" value="${P(c,k)??''}">`).join('')}</div>
+          <div class="frm-btns"><button class="bsave" style="background:var(--brand)" onclick="guardarCostos('${id}')">Guardar costos</button>
+          ${adm_?`<button class="u-btn" onclick="renombrarDir('${id}')">Renombrar</button><button class="u-btn" onclick="juntarDe=DB.find(x=>x.id==='${id}');renderDir()">Juntar</button><button class="u-btn" onclick="borrarDir('${id}')">Borrar</button>`:''}</div>`;
+      }else edit+='<div class="u-m">Iniciar sesión arriba para editar costos.</div>';
+      edit+='</div>';
+    }
+    return `<div class="drow"><div class="drow-h" onclick="${juntarDe?'':`abierta=abierta==='${id}'?null:'${id}';renderDir()`}">
+      <div style="flex:1;min-width:0"><div class="u-n">${esc(c.n)}</div></div>${acciones||`<span class="u-m">${ab?'▲':'▼'}</span>`}</div>
+      <div class="dp">${precios}</div>${edit}</div>`;
+  }).join('')||'<div class="u-m">Sin direcciones</div>';
+}
+async function guardarCostos(id){
+  const c=DB.find(x=>x.id===id);
+  const cambios=Object.keys(SECS).map(k=>({k,v:$('e-'+k).value})).filter(x=>x.v!==''&&Number(x.v)!==P(c,x.k));
+  if(!cambios.length){toast('Sin cambios');return;}
+  if(cambios.some(x=>!(Number(x.v)>=0))){toast('Escribe un costo válido');return;}
+  const raros=cambios.filter(x=>{const a=P(c,x.k);return a>0&&(Number(x.v)>a*1.8&&Number(x.v)-a>=50||Number(x.v)<a*.5&&a-Number(x.v)>=50);});
+  if(raros.length&&!confirm(raros.map(x=>`${SECS[x.k].nombre}: de ${dinero(P(c,x.k))} a ${dinero(Number(x.v))}`).join('\n')+'\n\nEl cambio es muy grande. ¿Guardar así?'))return;
+  try{
+    let d;
+    for(const x of cambios){
+      d=await api({accion:'precio',usuario:ses.usuario,clave:ses.clave,id,sucursal:x.k,precio:Number(x.v)});
+      if(!d.ok){toast(d.error||'No se pudo guardar');return;}
+    }
+    const i=DB.findIndex(x=>x.id===id);DB[i]=d.direccion;guardarCache();
+    if(zona&&zona.id===id){zona={...d.direccion,reg:true};updZA();}
+    renderDir();toast('Costos guardados');
+  }catch(e){toast('Sin conexión, no se guardó');}
 }
 async function admDir(body,ok){
   try{
-    const d=await api({...adm,...body});
+    const d=await api({usuario:ses.usuario,clave:ses.clave,...body});
     if(!d.ok){toast(d.error||'No se pudo completar');return;}
-    DB=d.direcciones;guardarCache();juntarDe=null;renderDir();toast(ok);
+    DB=d.direcciones;guardarCache();juntarDe=null;abierta=null;renderDir();toast(ok);
   }catch(e){toast('Sin conexión');}
 }
 function renombrarDir(id){
@@ -596,6 +663,24 @@ function juntar(id){
   if(confirm(`¿Juntar "${juntarDe.n}" dentro de "${a.n}"?`))admDir({accion:'dirJuntar',de:juntarDe.id,a:id},'Direcciones juntadas');
 }
 
+// ── Administración de usuarios (solo Admin) ──
+let adm=null,usuarios=[],uEdit=-1;
+async function api(body){const r=await fetch(API,{method:'POST',body:JSON.stringify(body)});return r.json();}
+function abrirAdm(){$('adm').style.display='block';window.scrollTo({top:0,behavior:'smooth'});}
+function cerrarAdm(){adm=null;usuarios=[];$('adm').style.display='none';$('adm-panel').style.display='none';$('adm-login').style.display='block';$('a-cla').value='';$('u-form').style.display='none';}
+async function admAccion(body){
+  try{
+    const d=await api({...adm,...body});
+    if(!d.ok){toast(d.error||'No se pudo completar');return false;}
+    usuarios=d.usuarios;renderUsr();return true;
+  }catch(e){toast('Sin conexión');return false;}
+}
+async function entrarAdm(){
+  adm={usuario:$('a-usr').value.trim(),clave:$('a-cla').value};
+  if(!adm.usuario||!adm.clave){toast('Escribe usuario y contraseña');adm=null;return;}
+  if(await admAccion({accion:'usuarios'})){$('adm-login').style.display='none';$('adm-panel').style.display='block';}
+  else adm=null;
+}
 function renderUsr(){
   $('u-lista').innerHTML=usuarios.map((u,i)=>`<div class="urow${u.estado==='Baja'?' baja':''}">
     <div style="flex:1;min-width:0">
