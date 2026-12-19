@@ -196,6 +196,24 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
       <button class="bsec" style="margin-top:0" onclick="entrarSes()">Iniciar sesión</button>
     </div>
     <div id="ses-on" class="d-sum" style="display:none"></div>
+    <button class="bsec" id="n-btn" style="display:none" onclick="formNueva(true)">+ Agregar dirección</button>
+    <div class="frm" id="n-form">
+      <div class="frm-tit">Agregar dirección</div>
+      <input class="sinp" id="n-nom" type="text" placeholder="Dirección exacta (calle, número, colonia)" autocomplete="off">
+      <input class="sinp" id="n-col" type="text" placeholder="Colonia" oninput="colNueva()" autocomplete="off">
+      <div class="frm-info" id="n-info"></div>
+      <span class="lbl">Costo de envío (llenar al menos uno)</span>
+      <div class="frm-row">
+        <input class="sinp" id="n-rio" type="number" min="0" step="10" inputmode="numeric" placeholder="Río">
+        <input class="sinp" id="n-otay" type="number" min="0" step="10" inputmode="numeric" placeholder="Otay">
+        <input class="sinp" id="n-monarca" type="number" min="0" step="10" inputmode="numeric" placeholder="Monarca">
+      </div>
+      <div class="frm-info" id="n-sim" style="display:none"></div>
+      <div class="frm-btns">
+        <button class="bsave" id="n-save" onclick="guardarNueva()">Guardar</button>
+        <button class="bcancel" onclick="formNueva(false)">Cancelar</button>
+      </div>
+    </div>
     <input class="sinp" id="d-q" type="text" placeholder="Buscar en las direcciones registradas..." oninput="renderDir()" autocomplete="off" style="padding-left:.65rem;margin-bottom:.5rem">
     <div class="chips" id="d-chips"></div>
     <div class="d-sum" id="d-sum"></div>
@@ -586,9 +604,59 @@ async function entrarSes(){
     renderSes();renderDir();
   }catch(e){toast('Sin conexión');}
 }
+// ── Agregar dirección desde la lista ──
+let nRef=null,nOk=false;
+function formNueva(on){
+  $('n-form').style.display=on?'block':'none';$('n-btn').style.display=on||!ses?'none':'block';
+  if(on){['n-nom','n-col','n-rio','n-otay','n-monarca'].forEach(i=>$(i).value='');$('n-info').innerHTML='';$('n-sim').style.display='none';nRef=null;nOk=false;$('n-nom').focus();}
+}
+function colNueva(){
+  const v=$('n-col').value.trim();nRef=v?similares(v)[0]||null:null;
+  if(nRef){
+    $('n-info').innerHTML=`Colonia encontrada en: <b>${esc(nRef.n)}</b><br>`+Object.keys(SECS).map(k=>`${SECS[k].nombre.replace('Sucursal ','')} ${P(nRef,k)===null?'—':dinero(P(nRef,k))}`).join(' · ');
+    Object.keys(SECS).forEach(k=>{if($('n-'+k).value===''&&P(nRef,k)!==null)$('n-'+k).value=P(nRef,k);});
+  }else $('n-info').innerHTML=v?'Colonia no encontrada en las direcciones registradas.':'';
+}
+async function guardarNueva(){
+  if(!ses){toast('Iniciar sesión primero');return;}
+  const nombre=$('n-nom').value.trim(),col=$('n-col').value.trim();
+  if(!nombre){toast('Escribe la dirección');return;}
+  const pr=Object.keys(SECS).map(k=>({k,v:$('n-'+k).value})).filter(x=>x.v!=='');
+  if(!pr.length){toast('Escribe al menos un costo');return;}
+  if(pr.some(x=>!(Number(x.v)>=0))){toast('Escribe un costo válido');return;}
+  if(nRef){
+    const raros=pr.filter(x=>{const a=P(nRef,x.k),v=Number(x.v);return a>0&&(v>a*1.8&&v-a>=50||v<a*.5&&a-v>=50);});
+    if(raros.length&&!confirm(raros.map(x=>`${SECS[x.k].nombre}: ${dinero(Number(x.v))} (en esa colonia es ${dinero(P(nRef,x.k))})`).join('\n')+'\n\nEl costo se ve muy diferente. ¿Guardar así?'))return;
+  }
+  if(!nOk){
+    await cargar();
+    const sm=similares(nombre);
+    if(sm.length){
+      $('n-sim').innerHTML='⚠️ <b>Puede que ya esté registrada:</b>'+sm.map(c=>`<div class="urow"><div style="flex:1;min-width:0"><div class="u-n">${esc(c.n)}</div>${norm(c.por)!==norm(c.n)?`<div class="u-m">Coincide con: ${esc(c.por)}</div>`:''}</div><button class="u-btn" onclick="formNueva(false);abierta='${esc(c.id)}';$('d-q').value='';renderDir()">Ver esta</button></div>`).join('')
+        +'<button class="bsec" onclick="nOk=true;guardarNueva()">No es la misma, registrar de todos modos</button>';
+      $('n-sim').style.display='block';return;
+    }
+  }
+  const b=$('n-save');b.disabled=true;b.textContent='Guardando...';
+  try{
+    const ub=nRef&&conCoord(nRef)?nRef:null;
+    let d=await api({accion:'alta',usuario:ses.usuario,clave:ses.clave,nombre,t:[nombre,col].filter(Boolean),lat:ub?ub.lat:null,lng:ub?ub.lng:null,sucursal:pr[0].k,precio:Number(pr[0].v)});
+    if(!d.ok){toast(d.error||'No se pudo guardar');return;}
+    const id=d.direccion.id;
+    for(const x of pr.slice(1)){
+      const r=await api({accion:'precio',usuario:ses.usuario,clave:ses.clave,id,sucursal:x.k,precio:Number(x.v)});
+      if(r.ok)d=r;else toast(r.error||'No se guardó un costo');
+    }
+    DB.push(d.direccion);guardarCache();
+    formNueva(false);abierta=id;$('d-q').value='';filtro='todas';renderDir();toast('Dirección guardada');
+  }catch(e){toast('Sin conexión, no se guardó');}
+  finally{b.disabled=false;b.textContent='Guardar';}
+}
+
 function salirSes(){ses=null;juntarDe=null;$('s-cla').value='';$('f-cla').value='';renderSes();renderDir();}
 function renderSes(){
   $('ses-login').style.display=ses?'none':'block';$('ses-on').style.display=ses?'block':'none';
+  formNueva(false);
   if(ses)$('ses-on').innerHTML=`Sesión: <b>${esc(ses.usuario)}</b>${ses.rol==='Admin'?' (Admin)':''} · <button class="u-btn" onclick="salirSes()">Cerrar sesión</button>`;
 }
 function renderDir(){
