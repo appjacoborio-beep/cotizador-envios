@@ -141,7 +141,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 <div class="wrap">
   <div class="card adm" id="adm">
     <div class="adm-hdr">
-      <div class="adm-tit">Administrar usuarios</div>
+      <div class="adm-tit">Administrar</div>
       <button class="u-btn" style="margin-left:auto" onclick="cerrarAdm()">Cerrar</button>
     </div>
     <div id="adm-login">
@@ -150,6 +150,16 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
       <button class="bcalc" onclick="entrarAdm()">Entrar</button>
     </div>
     <div id="adm-panel" style="display:none">
+      <div class="tabs">
+        <button class="tab on" id="at-u" onclick="tabAdm('u')">Usuarios</button>
+        <button class="tab" id="at-d" onclick="tabAdm('d')">Direcciones</button>
+      </div>
+      <div id="adm-dir" style="display:none">
+        <input class="sinp" id="d-q" type="text" placeholder="Buscar dirección..." oninput="renderDir()" autocomplete="off">
+        <div class="frm-info" id="d-aviso" style="display:none"></div>
+        <div id="d-lista"></div>
+      </div>
+      <div id="adm-usr">
       <div id="u-lista"></div>
       <button class="bsec" onclick="formUsr(-1)">+ Agregar usuario</button>
       <div id="u-form" style="display:none">
@@ -163,6 +173,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
           <button class="bsave" style="background:var(--brand)" onclick="guardarUsr()">Guardar</button>
           <button class="bcancel" onclick="$('u-form').style.display='none'">Cancelar</button>
         </div>
+      </div>
       </div>
     </div>
   </div>
@@ -203,6 +214,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
     <div class="frm" id="frm">
       <div class="frm-tit" id="frm-tit">—</div>
       <input class="sinp" id="f-nom" type="text" placeholder="Nombre de la dirección">
+      <input class="sinp" id="f-col" type="text" placeholder="Colonia (para sugerir el costo)" oninput="buscarCol()" style="display:none">
       <div class="frm-info" id="frm-info"></div>
       <div class="frm-info" id="f-sim" style="display:none"></div>
       <span class="lbl" id="f-plbl">Costo de envío</span>
@@ -284,7 +296,8 @@ function estim(k,z){return conCoord(z)?(k==='rio'?pRio(km(k,z)):pOtay(km(k,z))):
 function trafico(){
   const [h,m]=(document.getElementById('hora').value||'0:0').split(':').map(Number);
   const min=h*60+m;
-  if(min>17*60)return{n:'p',txt:'Entrega después de 5 pm — recargo 15%',rec:.15,tarde:true};
+  if(min>17*60)return{n:'p',txt:'Entrega después de 5 pm — fuera de horario, recargo 15%',rec:.15,tarde:true,fuera:true};
+  if(min<10*60)return{n:'p',txt:'Entrega antes de 10 am — fuera del horario de reparto',rec:0,fuera:true};
   if(min>=15*60)return{n:'p',txt:'Entrega en hora pico (3 a 5 pm) — recargo 15%',rec:.15};
   return{n:'l',txt:'Entrega sin recargo',rec:0};
 }
@@ -296,7 +309,7 @@ function hav(a,b,c,d){
   return R*2*Math.atan2(Math.sqrt(q),Math.sqrt(1-q));
 }
 
-let DB=[],suc='rio',zona=null,hist=[],timer=null,items=[],modo=null,sims=[],confirmado=false;
+let DB=[],suc='rio',zona=null,hist=[],timer=null,items=[],modo=null,sims=[],confirmado=false,infoBase='';
 
 const $=id=>document.getElementById(id);
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -304,9 +317,13 @@ function norm(s){return(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\
 function dinero(p){return p===0?'GRATIS':'$'+p.toLocaleString();}
 function P(z,k){const v=z.precios?.[k];return typeof v==='number'?v:null;}
 
+// Guarda la última lista en el dispositivo para seguir cotizando si falla el internet
+function guardarCache(){try{localStorage.setItem('jacobo_dir',JSON.stringify(DB));}catch(e){}}
 async function cargar(){
-  try{const r=await fetch(API);const d=await r.json();if(d.ok)DB=d.direcciones;else toast(d.error||'No se pudo cargar la lista');}
-  catch(e){toast('No se pudo cargar la lista de direcciones');}
+  try{
+    const r=await fetch(API);const d=await r.json();
+    if(d.ok){DB=d.direcciones;guardarCache();}else toast(d.error||'No se pudo cargar la lista');
+  }catch(e){toast(DB.length?'Sin conexión: se usa la última lista guardada':'No se pudo cargar la lista de direcciones');}
 }
 
 function setSuc(k){
@@ -323,9 +340,9 @@ function onInput(q){
 
 async function buscar(q){
   $('spin').style.display='block';
-  // Ignora palabras como "colonia", "col", "fracc" y busca cada palabra por separado
-  const pal=norm(q).replace(/[.,]/g,' ').split(/\s+/).filter(w=>w&&!['colonia','col','fracc','fraccionamiento','de','del','la','el','los','las'].includes(w));
-  const local=pal.length?DB.filter(c=>{const txt=norm(c.n+' '+c.t.join(' '));return pal.every(w=>txt.includes(w));}).slice(0,5):[];
+  // Busca cada palabra por separado, tolera acentos y errores de una letra
+  const pal=palabras(q);
+  const local=pal.length?DB.filter(c=>coincide(c,pal)).sort((a,b)=>coincide({n:b.n,t:[]},pal)-coincide({n:a.n,t:[]},pal)).slice(0,5):[];
 
   let online=[];
   try{
@@ -419,15 +436,17 @@ function abrirForm(m){
     if(cc){
       const conv=Object.keys(SECS).reduce((b,k)=>estim(k,zona)<estim(b,zona)?k:b,suc);
       info+=`<br>Conviene enviar desde: <b>${SECS[conv].nombre}</b> (estimado por distancia)<br>Distancia: ${dist}<br>Costo sugerido desde ${s}: <b>${dinero(sug)}</b>`;
-    }else info+='<br>Dirección escrita a mano: el costo se captura sin sugerencia por distancia.';
+    }else info+='<br>Dirección escrita a mano: escribir la colonia para sugerir el costo.';
     $('f-nom').style.display='block';$('f-nom').value=zona.n;
+    $('f-col').style.display=cc?'none':'block';$('f-col').value='';zona.ref=null;
   }else{
     $('frm-tit').textContent=act===null?'Precio desde '+s:'Editar costo desde '+s;
     info=(act===null?`Esta dirección no tiene precio desde <b>${s}</b>.<br>`:`Costo actual: <b>${dinero(act)}</b><br>`)
       +(otros.length?otros.join('<br>')+'<br>':'')
       +(cc?`Distancia: ${dist}<br>Costo sugerido por distancia: <b>${dinero(sug)}</b>`:'');
-    $('f-nom').style.display='none';
+    $('f-nom').style.display='none';$('f-col').style.display='none';
   }
+  infoBase=info;
   $('frm-info').innerHTML=info;
   $('f-plbl').textContent='Costo de envío desde '+s;
   $('f-precio').value=act??sug??'';
@@ -440,6 +459,10 @@ const COMUNES=new Set(['colonia','col','fracc','fraccionamiento','de','del','la'
 function palabras(s){return norm(s).replace(/[^a-z0-9ñ ]/g,' ').split(/\s+/).filter(w=>w.length>2&&!/^\d+$/.test(w)&&!COMUNES.has(w));}
 function lev(a,b){const m=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){let p=m[0];m[0]=i;for(let j=1;j<=b.length;j++){const t=m[j];m[j]=Math.min(m[j]+1,m[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t;}}return m[b.length];}
 function igual(a,b){return a===b||(a.length>=5&&b.length>=5&&lev(a,b)<=1)||(Math.min(a.length,b.length)>=5&&(a.startsWith(b)||b.startsWith(a)));}
+function coincide(c,pal){
+  const tk=palabras(c.n+' '+c.t.join(' '));
+  return pal.every(w=>tk.some(x=>igual(w,x)||x.startsWith(w)));
+}
 function similares(nombre){
   const tn=palabras(nombre);if(!tn.length)return[];
   const res=[];
@@ -463,17 +486,43 @@ function mostrarSims(){
 function usarSim(i){zona={...sims[i],reg:true};cerrarForm();updZA();}
 function cerrarForm(){modo=null;$('frm').style.display='none';}
 
+// Colonia de una dirección escrita a mano: si ya está en una zona registrada, sugiere sus costos
+function buscarCol(){
+  const v=$('f-col').value.trim();
+  zona.ref=v?similares(v)[0]||null:null;
+  let extra='';
+  if(zona.ref){
+    const r=zona.ref,m=mejorSuc(r);
+    extra=`<br>Colonia encontrada en: <b>${esc(r.n)}</b><br>`+Object.keys(SECS).map(k=>`${SECS[k].nombre.replace('Sucursal ','')} ${P(r,k)===null?'—':dinero(P(r,k))}`).join(' · ')
+      +(m?`<br>Conviene enviar desde: <b>${SECS[m].nombre}</b>`:'');
+    if(P(r,suc)!==null)$('f-precio').value=P(r,suc);
+  }else if(v)extra='<br>Colonia no encontrada en las direcciones registradas.';
+  $('frm-info').innerHTML=infoBase+extra;
+}
+
+// Pide confirmar si el costo se aleja mucho de lo sugerido o del costo anterior
+function revisarPrecio(precio){
+  const refs=[estim(suc,zona),zona.ref?P(zona.ref,suc):null,modo==='precio'?P(zona,suc):null].filter(v=>typeof v==='number'&&v>0);
+  if(!refs.length)return true;
+  const max=Math.max(...refs),min=Math.min(...refs);
+  if(precio>max*1.8&&precio-max>=50)return confirm(`El costo de $${precio} se ve muy alto (lo esperado es alrededor de $${min===max?max:min+' a $'+max}). ¿Guardar así?`);
+  if(precio<min*.5&&min-precio>=50)return confirm(`El costo de $${precio} se ve muy bajo (lo esperado es alrededor de $${min===max?max:min+' a $'+max}). ¿Guardar así?`);
+  return true;
+}
+
 async function guardar(){
   const usuario=$('f-usr').value.trim(),clave=$('f-cla').value,precio=Number($('f-precio').value);
   if(!usuario||!clave){toast('Escribe usuario y contraseña');return;}
   if($('f-precio').value===''||!(precio>=0)){toast('Escribe un costo válido');return;}
+  if(!revisarPrecio(precio))return;
   if(modo==='alta'&&!confirmado){
     await cargar();
     sims=similares($('f-nom').value.trim()||zona.n);
     if(sims.length){mostrarSims();return;}
   }
   const body=modo==='alta'
-    ?{accion:'alta',usuario,clave,nombre:$('f-nom').value.trim()||zona.n,t:[zona.n,zona.col].filter(Boolean),lat:conCoord(zona)?zona.lat:null,lng:conCoord(zona)?zona.lng:null,sucursal:suc,precio}
+    ?(()=>{const ub=conCoord(zona)?zona:zona.ref&&conCoord(zona.ref)?zona.ref:null;
+      return{accion:'alta',usuario,clave,nombre:$('f-nom').value.trim()||zona.n,t:[zona.n,zona.col,$('f-col').value.trim()].filter(Boolean),lat:ub?ub.lat:null,lng:ub?ub.lng:null,sucursal:suc,precio};})()
     :{accion:'precio',usuario,clave,id:zona.id,sucursal:suc,precio};
   const b=$('f-save');b.disabled=true;b.textContent='Guardando...';
   try{
@@ -482,6 +531,8 @@ async function guardar(){
     if(!d.ok){toast(d.error||'No se pudo guardar');return;}
     const i=DB.findIndex(x=>x.id===d.direccion.id);
     if(i>=0)DB[i]=d.direccion;else DB.push(d.direccion);
+    guardarCache();
+    try{localStorage.setItem('jacobo_usr',usuario);}catch(e){}
     zona={...d.direccion,reg:true};
     $('f-cla').value='';
     cerrarForm();updZA();toast('Guardado');
@@ -493,7 +544,7 @@ async function guardar(){
 let adm=null,usuarios=[],uEdit=-1;
 async function api(body){const r=await fetch(API,{method:'POST',body:JSON.stringify(body)});return r.json();}
 function abrirAdm(){$('adm').style.display='block';window.scrollTo({top:0,behavior:'smooth'});}
-function cerrarAdm(){adm=null;usuarios=[];$('adm').style.display='none';$('adm-panel').style.display='none';$('adm-login').style.display='block';$('a-cla').value='';$('u-form').style.display='none';}
+function cerrarAdm(){adm=null;usuarios=[];juntarDe=null;tabAdm('u');$('adm').style.display='none';$('adm-panel').style.display='none';$('adm-login').style.display='block';$('a-cla').value='';$('u-form').style.display='none';}
 async function admAccion(body){
   try{
     const d=await api({...adm,...body});
@@ -507,6 +558,44 @@ async function entrarAdm(){
   if(await admAccion({accion:'usuarios'})){$('adm-login').style.display='none';$('adm-panel').style.display='block';}
   else adm=null;
 }
+let juntarDe=null;
+function tabAdm(t){
+  $('adm-usr').style.display=t==='u'?'block':'none';$('adm-dir').style.display=t==='d'?'block':'none';
+  $('at-u').className='tab'+(t==='u'?' on':'');$('at-d').className='tab'+(t==='d'?' on':'');
+  if(t==='d')renderDir();
+}
+function renderDir(){
+  const q=palabras($('d-q').value);
+  const lista=(q.length?DB.filter(c=>coincide(c,q)):DB).slice(0,30);
+  const pp=(c,k)=>P(c,k)===null?'—':dinero(P(c,k));
+  $('d-aviso').style.display=juntarDe?'block':'none';
+  $('d-aviso').innerHTML=juntarDe?`Elegir la dirección que se queda. <b>${esc(juntarDe.n)}</b> se borrará y sus palabras clave y costos faltantes pasarán a la elegida. <button class="u-btn" onclick="juntarDe=null;renderDir()">Cancelar</button>`:'';
+  $('d-lista').innerHTML=lista.map(c=>`<div class="urow">
+    <div style="flex:1;min-width:0"><div class="u-n">${esc(c.n)}</div><div class="u-m">Río ${pp(c,'rio')} · Otay ${pp(c,'otay')} · Monarca ${pp(c,'monarca')}</div></div>
+    ${juntarDe?(c.id===juntarDe.id?'<span class="u-m">Se borrará</span>':`<button class="u-btn" onclick="juntar('${esc(c.id)}')">Juntar aquí</button>`)
+      :`<button class="u-btn" onclick="renombrarDir('${esc(c.id)}')">Renombrar</button><button class="u-btn" onclick="juntarDe=DB.find(x=>x.id==='${esc(c.id)}');renderDir()">Juntar</button><button class="u-btn" onclick="borrarDir('${esc(c.id)}')">Borrar</button>`}
+  </div>`).join('')||'<div class="u-m">Sin direcciones</div>';
+}
+async function admDir(body,ok){
+  try{
+    const d=await api({...adm,...body});
+    if(!d.ok){toast(d.error||'No se pudo completar');return;}
+    DB=d.direcciones;guardarCache();juntarDe=null;renderDir();toast(ok);
+  }catch(e){toast('Sin conexión');}
+}
+function renombrarDir(id){
+  const c=DB.find(x=>x.id===id),n=(prompt('Nuevo nombre',c.n)||'').trim();
+  if(n&&n!==c.n)admDir({accion:'dirRenombrar',id,nombre:n},'Dirección renombrada');
+}
+function borrarDir(id){
+  const c=DB.find(x=>x.id===id);
+  if(confirm(`¿Borrar "${c.n}"? No se puede deshacer.`))admDir({accion:'dirBorrar',id},'Dirección borrada');
+}
+function juntar(id){
+  const a=DB.find(x=>x.id===id);
+  if(confirm(`¿Juntar "${juntarDe.n}" dentro de "${a.n}"?`))admDir({accion:'dirJuntar',de:juntarDe.id,a:id},'Direcciones juntadas');
+}
+
 function renderUsr(){
   $('u-lista').innerHTML=usuarios.map((u,i)=>`<div class="urow${u.estado==='Baja'?' baja':''}">
     <div style="flex:1;min-width:0">
@@ -552,6 +641,7 @@ function calcular(){
   const base=zona.reg?P(zona,suc):null;
   if(base===null){toast('Falta registrar el costo desde '+SECS[suc].nombre);abrirForm(zona.reg?'precio':'alta');return;}
   const s=SECS[suc],t=trafico();
+  if(t.fuera&&!confirm(`La entrega a las ${$('hora').value} está fuera del horario de reparto (10 am a 5 pm). ¿Cotizar de todos modos?`))return;
   const rec=base>0?Math.round(base*t.rec/10)*10:0;
   const total=base+rec;
   const tipo=base===0?'gratis':zona.pisos?'pisos':'normal';
@@ -569,6 +659,9 @@ function calcular(){
   if(rec>0){
     pn.style.display='block';
     pn.innerHTML=`⚠️ <b>${t.tarde?'Después de 5 pm (fuera del horario de reparto)':'Entrega en hora pico (3 a 5 pm)'}</b> — se recomienda cobrar <b>$${total.toLocaleString()}</b> (incluye recargo del 15%)`;
+  }else if(t.fuera){
+    pn.style.display='block';
+    pn.innerHTML='⚠️ <b>Entrega fuera del horario de reparto</b> (10 am a 5 pm)';
   }else pn.style.display='none';
 
   $('ic-z').textContent=zona.n;
@@ -610,6 +703,7 @@ function toggleTheme(){const d=document.documentElement.getAttribute('data-theme
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),2500);}
 document.addEventListener('click',e=>{if(!e.target.closest('.sbx')&&!e.target.closest('.sdrop'))$('sdrop').style.display='none';});
 {const d=new Date();$('hora').value=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
+try{DB=JSON.parse(localStorage.getItem('jacobo_dir')||'[]');$('f-usr').value=localStorage.getItem('jacobo_usr')||'';}catch(e){}
 updT();cargar();
 </script>
 </body>
